@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PLC 실습 시뮬레이터 V1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 실습실 장비처럼 정확하고 담백하게
+   IDEA: PLC 트레이너 — 래더 편집기 + 실습 설비 보드
+   PICTURE: 실제로 움직이는 공급·가공·배출 스테이션과 컨베이어
+   COLOUR and TYPE: 알루미늄 바탕, 검정 잉크, 오렌지 포인터 / Geist
+   LAYOUT: 넓은 화면은 래더|설비 2단, 좁은 화면은 탭 */
+:root{color-scheme:light dark;
+--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f6f6f7,#1c1d20);--paper:light-dark(#ffffff,#17181b);
+--ink:light-dark(#121316,#e8e9eb);--muted:light-dark(#5c6068,#9aa0a8);--line:light-dark(#c8cbd0,#33363c);
+--grid:light-dark(#e2e4e8,#26282d);--outbg:light-dark(#f4f5f7,#1b1c20);
+--accent:#ff4f00;--mon:light-dark(#1764d8,#5aa2ff);--monfill:light-dark(#cfe0fb,#1b3a66);
+--plate:light-dark(#dcdee2,#202226);--cyl:light-dark(#3a3d43,#4a4e55);--steel:light-dark(#9aa2ab,#aab2bb);
+--metal:light-dark(#b4bcc5,#9fa8b2);--plastic:#3d7be0;--on:#20b55a;--off:light-dark(#c3c6cb,#3a3d42)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px max(3vw,14px);border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{margin:0;font-size:20px;font-weight:700;line-height:1.1}
+header p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.hl{flex:1 1 260px}
+.runbox{display:flex;align-items:center;gap:10px}
+#runBtn{min-height:44px;padding:0 20px;border-radius:8px;border:2px solid var(--ink);background:var(--paper);font-weight:700;font-size:15px}
+#runBtn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#stat{font-size:13px;color:var(--muted);white-space:nowrap}
+.tabs{display:none;gap:6px;padding:8px max(3vw,14px);background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.tabs button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-weight:500}
+.tabs button[aria-selected=true]{border-color:var(--ink);background:var(--ink);color:var(--paper)}
+main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;padding:14px max(3vw,14px);max-width:1600px;margin:0 auto}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+#pTask{grid-column:1/-1}
+h2{font-size:16px;margin:0 0 8px}
+h3{font-size:15px;margin:16px 0 6px}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.tools button,.tools select,.tools label.fb{min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:var(--paper);font-size:13px;display:inline-flex;align-items:center;gap:5px}
+.tools button kbd{font:500 11px Geist,monospace;color:var(--muted)}
+.tools button:active{transform:translateY(1px)}
+@media(pointer:coarse){.tools button kbd{display:none}}
+.entry{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+#modeLbl{flex:none;font-size:13px;padding:0 10px;min-height:44px;display:flex;align-items:center;border-radius:7px;background:var(--ink);color:var(--paper);font-weight:500}
+#cmd{flex:1;min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--line);border-radius:7px;background:var(--paper);text-transform:uppercase}
+#okBtn{min-height:44px;padding:0 16px;border-radius:7px;border:0;background:var(--accent);color:#fff;font-weight:700}
+#info{font-size:13px;color:var(--muted);min-height:20px}
+#msg{font-size:13px;min-height:20px;margin-bottom:6px}
+#msg.err{color:#d93a00}
+#lwrap{height:clamp(360px,62vh,780px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+#lc{display:block;touch-action:manipulation}
+.simfig{position:relative;width:100%;aspect-ratio:700/330;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.simfig canvas{position:absolute;inset:0;width:100%;height:100%}
+.opp{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:12px 0 8px;padding:12px;border-radius:10px;background:var(--plate);border:1px solid var(--line)}
+.pb{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;color:var(--muted);user-select:none;-webkit-user-select:none}
+.pb button{width:56px;height:56px;border-radius:50%;border:3px solid var(--cyl);box-shadow:0 4px 0 var(--cyl);touch-action:none;font-weight:700;font-size:12px;color:#fff}
+.pb button.pressed{transform:translateY(3px);box-shadow:0 1px 0 var(--cyl)}
+#pb1{background:#1f9d4c}#pb2{background:#d8352a}
+#ems{background:#c4161c;border-color:#e8c21a;box-shadow:0 4px 0 #a88a0c}
+#ems.pressed{background:#7a0c10}
+#ss{background:var(--cyl);border-radius:12px;width:56px}
+#ss.pressed{background:var(--accent)}
+.lamps{display:flex;gap:12px;margin-left:auto}
+.lamp{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
+.lamp i{width:30px;height:30px;border-radius:50%;background:var(--off);border:2px solid var(--cyl)}
+.lamp.g.on i{background:#2bd46a;box-shadow:0 0 12px #2bd46a}
+.lamp.r.on i{background:#ff4136;box-shadow:0 0 12px #ff4136}
+.lamp.b.on i{background:#ffb000;box-shadow:0 0 12px #ffb000;animation:blink .4s steps(2) infinite}
+@keyframes blink{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.lamp.b.on i{animation:none}}
+#alarm{font-size:13px;min-height:20px;color:#d93a00}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.row button{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:7px;background:var(--paper);font-size:13px}
+#counts{font-size:13px;color:var(--muted);margin-left:auto}
+.io{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px;margin-top:6px}
+.io div{text-align:center;font:500 10px Geist,monospace;color:var(--muted)}
+.io div b{display:block;height:12px;border-radius:3px;background:var(--off);margin-bottom:2px}
+.io div.on b{background:var(--on)}
+.io div.y.on b{background:var(--accent)}
+.iol{font-size:12px;color:var(--muted);margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-weight:500;color:var(--muted)}
+td:first-child{font-weight:700;white-space:nowrap}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+ol{padding-left:20px;margin:6px 0}li{margin:4px 0}
+.note{font-size:13px;color:var(--muted)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+.modal.show{display:flex}
+.mbox{background:var(--panel);border-radius:12px;padding:16px;width:min(640px,100%);border:1px solid var(--line)}
+.mbox textarea{width:100%;height:220px;font:12px/1.4 monospace;border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:8px}
+@media(max-width:999px){
+ main{grid-template-columns:minmax(0,1fr)}
+ .tabs{display:flex}
+ .pane{display:none}
+ body[data-tab=lad] #pLad,body[data-tab=sim] #pSim,body[data-tab=task] #pTask{display:block}
+ #lwrap{height:58vh}
+}
+@media(max-width:600px){
+ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px}
+ .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:5.5em;text-align:start}
+ .stack td::before{content:attr(data-l);float:inline-start;width:5em;margin-inline-start:-5.5em;color:var(--muted);font-weight:500}
+ .lamps{margin-left:0}
+ .io{grid-template-columns:repeat(8,minmax(0,1fr))}
+}
+</style>
+</head>
+<body data-tab="lad">
+<header>
+ <div class="hl"><h1>PLC 실습 시뮬레이터 V1</h1><p>자동화설비 실기 연습 · MELSEC 래더 방식 · 장비 없이 브라우저에서</p></div>
+ <div class="runbox"><span id="stat">STOP</span><button id="runBtn" type="button">▶ RUN</button></div>
+</header>
+<nav class="tabs" role="tablist">
+ <button type="button" data-t="lad" aria-selected="true">래더</button>
+ <button type="button" data-t="sim" aria-selected="false">설비</button>
+ <button type="button" data-t="task" aria-selected="false">과제·I/O</button>
+</nav>
+<main>
+<section class="pane" id="pLad">
+ <div class="tools" id="tools">
+  <button type="button" data-m="NO">a접점 <kbd>F5</kbd></button>
+  <button type="button" data-m="NC">b접점 <kbd>F6</kbd></button>
+  <button type="button" data-m="ORNO">병렬a <kbd>⇧F5</kbd></button>
+  <button type="button" data-m="ORNC">병렬b <kbd>⇧F6</kbd></button>
+  <button type="button" data-m="P">상승↑ <kbd>⇧F7</kbd></button>
+  <button type="button" data-m="F">하강↓ <kbd>⇧F8</kbd></button>
+  <button type="button" data-m="COIL">코일 <kbd>F7</kbd></button>
+  <button type="button" data-m="INST">명령 <kbd>F8</kbd></button>
+  <button type="button" data-a="h">─ 가로선 <kbd>F9</kbd></button>
+  <button type="button" data-a="v">│ 세로선 <kbd>⇧F9</kbd></button>
+  <button type="button" data-a="del">삭제 <kbd>Del</kbd></button>
+  <button type="button" data-a="undo">되돌리기 <kbd>Ctrl+Z</kbd></button>
+ </div>
+ <div class="entry">
+  <span id="modeLbl">입력</span>
+  <input id="cmd" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="예: LD X0 · LDI X1 · OUT Y20 · OUT T0 K10 · SET M10">
+  <button id="okBtn" type="button">입력</button>
+ </div>
+ <div id="msg"></div>
+ <div id="info"></div>
+ <div id="lwrap"><canvas id="lc" tabindex="0" aria-label="래더 편집 영역"></canvas></div>
+ <div class="tools" style="margin-top:8px">
+  <select id="exSel" aria-label="예제 불러오기">
+   <option value="">예제 불러오기…</option>
+   <option value="1">① 자기유지 회로</option>
+   <option value="2">② 실린더 A 왕복</option>
+   <option value="3">③ 1사이클 자동운전</option>
+  </select>
+  <button type="button" data-a="ins">행 삽입</button>
+  <button type="button" data-a="rmrow">행 삭제</button>
+  <button type="button" data-a="clear" id="clearBtn">전체 지우기</button>
+  <button type="button" data-a="io">내보내기·가져오기</button>
+ </div>
+</section>
+
+<section class="pane" id="pSim">
+ <h2>실습 설비 (공급 → 가공 → 배출 → 컨베이어)</h2>
+ <div class="simfig"><canvas id="sc" aria-label="가상 설비"></canvas></div>
+ <div class="opp">
+  <div class="pb"><button id="pb1" type="button">PB1</button>X0 시작</div>
+  <div class="pb"><button id="pb2" type="button">PB2</button>X1 정지</div>
+  <div class="pb"><button id="ss" type="button">SS</button>X2 선택</div>
+  <div class="pb"><button id="ems" type="button">EMS</button>X3 비상</div>
+  <div class="lamps">
+   <div class="lamp g" id="lG"><i></i>GL Y25</div>
+   <div class="lamp r" id="lR"><i></i>RL Y26</div>
+   <div class="lamp b" id="lB"><i></i>BZ Y27</div>
+  </div>
+ </div>
+ <div id="alarm"></div>
+ <div class="row">
+  <button type="button" id="addM">금속 투입</button>
+  <button type="button" id="addN">비금속 투입</button>
+  <button type="button" id="simRst">설비 초기화</button>
+  <span id="counts"></span>
+ </div>
+ <div class="iol">입력 X0~X17</div><div class="io" id="ioX"></div>
+ <div class="iol">출력 Y20~Y37</div><div class="io" id="ioY"></div>
+</section>
+
+<section class="pane" id="pTask">
+ <div class="cols">
+ <div>
+  <h2>I/O 할당표</h2>
+  <table class="stack">
+   <thead><tr><th>주소</th><th>기기</th><th>동작</th></tr></thead>
+   <tbody>
+    <tr><td>X0</td><td>PB1 시작</td><td>누르는 동안 ON</td></tr>
+    <tr><td>X1</td><td>PB2 정지</td><td>누르는 동안 ON</td></tr>
+    <tr><td>X2</td><td>SS 선택 스위치</td><td>누르면 ON 유지, 다시 누르면 OFF</td></tr>
+    <tr><td>X3</td><td>EMS 비상정지</td><td>B접점 배선 — 평상시 ON, 누르면 OFF</td></tr>
+    <tr><td>X4</td><td>공급부 광센서</td><td>매거진 아래 공작물이 있으면 ON</td></tr>
+    <tr><td>X5 / X6</td><td>실린더 A</td><td>후진끝 / 전진끝</td></tr>
+    <tr><td>X7 / X10</td><td>실린더 B</td><td>상승끝 / 하강끝</td></tr>
+    <tr><td>X11 / X12</td><td>실린더 C</td><td>후진끝 / 전진끝</td></tr>
+    <tr><td>X13</td><td>유도형 근접센서</td><td>가공부 공작물이 금속이면 ON</td></tr>
+    <tr><td>X14</td><td>용량형 근접센서</td><td>가공부 공작물 있으면 ON</td></tr>
+    <tr><td>X15</td><td>컨베이어 끝 광센서</td><td>공작물이 지나갈 때 ON</td></tr>
+    <tr><td>Y20</td><td>실린더 A (편솔)</td><td>ON 전진, OFF 스프링 복귀</td></tr>
+    <tr><td>Y21 / Y22</td><td>실린더 B (양솔)</td><td>하강 / 상승, 둘 다 OFF면 위치 유지</td></tr>
+    <tr><td>Y23</td><td>실린더 C (편솔)</td><td>ON 전진(배출), OFF 복귀</td></tr>
+    <tr><td>Y24</td><td>컨베이어 모터</td><td>ON 이송</td></tr>
+    <tr><td>Y25 / Y26 / Y27</td><td>램프·부저</td><td>GL 운전 / RL 정지 / BZ 부저</td></tr>
+   </tbody>
+  </table>
+  <p class="note">X·Y 번지는 8진수입니다. X7 다음은 X10, X17 다음은 X20.</p>
+ </div>
+ <div>
+  <h2>실습 과제</h2>
+  <ol>
+   <li><b>자기유지</b> — PB1을 누르면 GL 점등 유지, PB2를 누르면 소등. GL이 꺼져 있는 동안 RL 점등.</li>
+   <li><b>실린더 왕복</b> — PB1을 누르면 A 전진, 전진끝(X6)에 닿으면 자동 후진.</li>
+   <li><b>1사이클</b> — 공급(A) → 가공(B 하강, 하강끝에서 1초 유지 후 상승) → 배출(C) → 컨베이어 이송, 끝 센서를 지나면 컨베이어 정지.</li>
+   <li><b>연속/단동</b> — SS ON이면 매거진이 빌 때까지 반복, OFF면 1사이클 후 정지.</li>
+   <li><b>카운터</b> — 5개 배출되면 운전 정지 + 부저. PB1로 카운터 리셋.</li>
+   <li><b>재질 판별</b> — 비금속(X13 OFF)은 가공 없이 바로 배출.</li>
+   <li><b>비상정지·원점복귀</b> — EMS를 누르면 모든 동작 정지. 해제 후 PB1을 누르면 실린더를 원점으로 돌린 뒤 재시작.</li>
+  </ol>
+  <p class="note">예제 ①②③은 1·2·3·5번 풀이 예시입니다. 4·6·7번은 예제 ③을 고쳐서 만들어 보세요.</p>
+  <h3>조작법</h3>
+  <table>
+   <tbody>
+    <tr><td>F5 / F6</td><td>a접점(LD·AND) / b접점(LDI·ANI)</td></tr>
+    <tr><td>⇧F5 / ⇧F6</td><td>병렬 a / b접점(OR·ORI) — 윗행과 오른쪽 끝에서 연결</td></tr>
+    <tr><td>⇧F7 / ⇧F8</td><td>상승 펄스(LDP) / 하강 펄스(LDF)</td></tr>
+    <tr><td>F7</td><td>코일 OUT — Y20, M0, T0 K10, C0 K5</td></tr>
+    <tr><td>F8</td><td>응용명령 — SET, RST, PLS, PLF, ZRST M10 M14</td></tr>
+    <tr><td>F9 / ⇧F9</td><td>가로선 / 세로선(커서 칸 오른쪽 끝과 윗행 연결, 다시 누르면 삭제)</td></tr>
+    <tr><td>글자 입력</td><td>바로 니모닉 입력 — LDI X1, OUT Y20 등</td></tr>
+    <tr><td>Del · Ctrl+Z</td><td>삭제 · 되돌리기</td></tr>
+   </tbody>
+  </table>
+  <p class="note">타이머는 100ms 단위(K10 = 1초). 카운터 OUT은 입력이 OFF→ON 될 때 1씩 증가하고 RST로 초기화합니다. RUN으로 바꾸면 M·T·C가 초기화되고, RUN 중에는 편집할 수 없습니다. 브라우저가 F5·F6 키를 가로채면 위 버튼을 쓰면 됩니다. 프로그램은 이 브라우저에 자동 저장됩니다.</p>
+ </div>
+ </div>
+</section>
+</main>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+ <div class="mbox">
+  <h2 id="mTitle">프로그램 내보내기·가져오기</h2>
+  <p class="note">아래 내용을 복사해 두거나 학생에게 보내면 됩니다. 받은 내용을 붙여넣고 「가져오기」를 누르면 불러옵니다.</p>
+  <textarea id="mText" spellcheck="false"></textarea>
+  <div class="row">
+   <button type="button" id="mCopy">복사</button>
+   <button type="button" id="mLoad">가져오기</button>
+   <label class="row" style="margin:0"><input type="file" id="mFile" accept=".json,.txt,application/json"></label>
+   <button type="button" id="mClose" style="margin-left:auto">닫기</button>
+  </div>
+  <div id="mMsg" class="note"></div>
+ </div>
+</div>
+
+<script>
+{
+'use strict';
+const $=s=>document.querySelector(s);
+const oct=s=>parseInt(s,8);
+const OUTC=9,NCOL=10,LM=36,CH=52,WY=30;
+const FONT='Geist,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif';
+const OUTTYPES=['OUT','SET','RST','PLS','PLF','ZRST'];
+const CONTACTS=['NO','NC','P','F'];
+const IOMAP={X0:'PB1 시작',X1:'PB2 정지',X2:'SS 선택',X3:'EMS(B)',X4:'공급부 감지',X5:'A 후진끝',X6:'A 전진끝',X7:'B 상승끝',X10:'B 하강끝',X11:'C 후진끝',X12:'C 전진끝',X13:'금속 감지',X14:'유무 감지',X15:'컨베이어 끝',
+ Y20:'A 공급',Y21:'B 하강',Y22:'B 상승',Y23:'C 배출',Y24:'컨베이어',Y25:'GL 운전',Y26:'RL 정지',Y27:'부저'};
+const MODES={AUTO:'입력',NO:'a접점',NC:'b접점',ORNO:'병렬 a',ORNC:'병렬 b',P:'상승 펄스',F:'하강 펄스',COIL:'코일 OUT',INST:'응용명령'};
+
+/* ---------- 디바이스 ---------- */
+function parseDev(s){
+ const m=/^([XYMTC])(\d{1,3})$/.exec(String(s||'').trim().toUpperCase());
+ if(!m)return null;
+ const t=m[1],ns=m[2];
+ if(t==='X'||t==='Y'){if(!/^[0-7]+$/.test(ns))return null;const n=parseInt(ns,8);return n>63?null:{t,n};}
+ const n=parseInt(ns,10);return n>{M:999,T:63,C:31}[t]?null:{t,n};
+}
+const devName=d=>d.t+((d.t==='X'||d.t==='Y')?d.n.toString(8):String(d.n));
+const D={X:new Array(64).fill(false),Y:new Array(64).fill(false),M:new Array(1000).fill(false),T:[],C:[]};
+function resetDev(){D.Y.fill(false);D.M.fill(false);D.T=Array.from({length:64},()=>({acc:0,on:false}));D.C=Array.from({length:32},()=>({cnt:0,on:false}));}
+resetDev();
+function getBit(d){switch(d.t){case'X':return D.X[d.n];case'Y':return D.Y[d.n];case'M':return D.M[d.n];case'T':return D.T[d.n].on;case'C':return D.C[d.n].on;}return false;}
+function setBit(d,v){if(d.t==='Y')D.Y[d.n]=v;else if(d.t==='M')D.M[d.n]=v;}
+function rstDev(d){if(d.t==='T'){D.T[d.n].acc=0;D.T[d.n].on=false;}else if(d.t==='C'){D.C[d.n].cnt=0;D.C[d.n].on=false;}else setBit(d,false);}
+
+/* ---------- 프로그램 ---------- */
+let P,cur={r:0,c:0},running=false,rungs=[],undoSt=[],dirty=true,scanN=0;
+function blank(n){return{cells:Array.from({length:n},()=>new Array(NCOL).fill(null)),v:Array.from({length:n},()=>new Array(NCOL).fill(false))};}
+function hyd(c){c.dev=c.d?parseDev(c.d):null;c.dev2=c.d2?parseDev(c.d2):null;c.prev=false;c.prevIn=false;c.mon=false;return c;}
+function mk(t,d,k,d2){const c={t};if(d)c.d=d;if(k!=null)c.k=k;if(d2)c.d2=d2;return hyd(c);}
+function ser(){return JSON.stringify({app:'plc-sim',ver:1,cells:P.cells.map(r=>r.map(c=>c?{t:c.t,d:c.d,k:c.k,d2:c.d2}:null)),v:P.v.map(r=>r.map(b=>b?1:0))});}
+function deser(txt){
+ const o=JSON.parse(txt);
+ if(!o||!Array.isArray(o.cells))throw new Error('형식이 맞지 않습니다');
+ const n=Math.min(Math.max(o.cells.length,10),300),np=blank(n);
+ for(let r=0;r<n;r++)for(let c=0;c<NCOL;c++){
+  const x=o.cells[r]&&o.cells[r][c];
+  if(x&&typeof x==='object'&&(x.t==='H'||CONTACTS.includes(x.t)||OUTTYPES.includes(x.t))){
+   const isOut=OUTTYPES.includes(x.t);
+   if(isOut===(c===OUTC)){
+    const k=x.k!=null?parseInt(x.k,10):undefined;
+    const cell=hyd({t:x.t,d:x.d?String(x.d):undefined,k:Number.isFinite(k)?k:undefined,d2:x.d2?String(x.d2):undefined});
+    let ok=x.t==='H'||!!cell.dev;
+    if(ok&&x.t==='OUT'&&(cell.dev.t==='T'||cell.dev.t==='C')&&!(cell.k>0))ok=false;
+    if(ok&&x.t==='ZRST'&&!cell.dev2)ok=false;
+    if(ok)np.cells[r][c]=cell;
+   }
+  }
+  np.v[r][c]=!!(r>0&&c<OUTC&&o.v&&o.v[r]&&o.v[r][c]);
+ }
+ return np;
+}
+const LSK='plcsim_v1';
+function save(){try{localStorage.setItem(LSK,ser());}catch(e){}}
+function loadLS(){try{const t=localStorage.getItem(LSK);if(t){P=deser(t);return true;}}catch(e){}return false;}
+function snap(){undoSt.push(ser());if(undoSt.length>80)undoSt.shift();}
+
+/* ---------- 입력 해석 ---------- */
+const CKW={LD:'NO',AND:'NO',OR:'NO',LDI:'NC',ANI:'NC',ORI:'NC',LDP:'P',ANDP:'P',ORP:'P',LDF:'F',ANDF:'F',ORF:'F'};
+function parseEntry(mode,text,col){
+ const parts=String(text).trim().toUpperCase().split(/[\s,]+/).filter(Boolean);
+ if(!parts.length)return{err:'입력값이 없습니다'};
+ let type=null,orB=(mode==='ORNO'||mode==='ORNC');
+ const kw=parts[0];
+ if(CKW[kw]){type=CKW[kw];if(kw.startsWith('OR'))orB=true;parts.shift();}
+ else if(OUTTYPES.includes(kw)){type=kw;parts.shift();}
+ else if(kw==='END')return{err:'END는 자동으로 처리되므로 입력하지 않아도 됩니다'};
+ else if(CONTACTS.includes(mode))type=mode;
+ else if(mode==='ORNO')type='NO';
+ else if(mode==='ORNC')type='NC';
+ else if(mode==='COIL')type='OUT';
+ else if(mode==='INST')return{err:'명령어와 함께 입력하세요 (예: SET M0, RST C0, PLS M1, ZRST M10 M14)'};
+ else type=col===OUTC?'OUT':'NO';
+ if(!parts.length)return{err:'디바이스를 입력하세요 (예: X0, Y20, M0)'};
+ const dev=parseDev(parts[0]);
+ if(!dev)return{err:`'${parts[0]}'은(는) 사용할 수 없는 디바이스입니다 — X/Y는 8진수(X0~X77), M0~M999, T0~T63, C0~C31`};
+ const name=devName(dev);
+ if(CONTACTS.includes(type)){
+  if(parts.length>1)return{err:'접점에는 디바이스 하나만 입력합니다'};
+  return{cell:mk(type,name),isOut:false,orB};
+ }
+ if(dev.t==='X')return{err:'X(입력)는 출력·명령 대상이 될 수 없습니다'};
+ if(type==='OUT'){
+  if(dev.t==='T'||dev.t==='C'){
+   if(parts.length<2)return{err:`${name}은(는) 설정값이 필요합니다 (예: OUT ${name} K10)`};
+   const km=/^K?(\d+)$/.exec(parts[1]);
+   if(!km)return{err:'설정값은 K10 형식으로 입력하세요'};
+   const k=parseInt(km[1],10);
+   if(k<1||k>32767)return{err:'설정값 범위는 K1~K32767'};
+   return{cell:mk('OUT',name,k),isOut:true};
+  }
+  if(parts.length>1)return{err:'Y·M 코일에는 설정값이 없습니다'};
+  return{cell:mk('OUT',name),isOut:true};
+ }
+ if(type==='SET'||type==='PLS'||type==='PLF'){
+  if(dev.t!=='Y'&&dev.t!=='M')return{err:`${type}는 Y, M에만 쓸 수 있습니다`};
+  return{cell:mk(type,name),isOut:true};
+ }
+ if(type==='RST')return{cell:mk('RST',name),isOut:true};
+ if(type==='ZRST'){
+  const d2=parts[1]?parseDev(parts[1]):null;
+  if(!d2||d2.t!==dev.t)return{err:'ZRST는 같은 종류 두 개를 입력합니다 (예: ZRST M10 M14)'};
+  if(d2.n<dev.n)return{err:'ZRST 시작 번지가 끝 번지보다 큽니다'};
+  return{cell:mk('ZRST',name,null,devName(d2)),isOut:true};
+ }
+ return{err:'알 수 없는 입력입니다'};
+}
+function cellText(c){
+ if(!c)return'';
+ switch(c.t){case'H':return'가로선';case'NO':return'LD '+c.d;case'NC':return'LDI '+c.d;case'P':return'LDP '+c.d;case'F':return'LDF '+c.d;
+  case'OUT':return'OUT '+c.d+(c.k!=null?' K'+c.k:'');case'ZRST':return'ZRST '+c.d+' '+c.d2;default:return c.t+' '+c.d;}
+}
+
+/* ---------- 편집 ---------- */
+const msgEl=$('#msg'),infoEl=$('#info');
+function msg(t,err){msgEl.textContent=t;msgEl.className=err?'err':'';}
+function guard(){if(running){msg('RUN 중에는 편집할 수 없습니다 — STOP 후 수정하세요',1);return false;}return true;}
+function rows(){return P.cells.length;}
+function changed(){dirty=true;save();sizeLadder();showInfo();}
+function fill(r){
+ const row=P.cells[r];let s=-1;
+ for(let c=0;c<OUTC;c++)if(row[c])s=c;
+ if(s<0)for(let c=0;c<OUTC;c++)if(P.v[r][c]||(r+1<rows()&&P.v[r+1][c]))s=c;
+ if(s<0)return;
+ for(let c=s+1;c<OUTC;c++)if(!row[c])row[c]=mk('H');
+}
+function place(res){
+ if(res.err){msg(res.err,1);return false;}
+ const r=cur.r;
+ if(res.isOut){
+  snap();P.cells[r][OUTC]=res.cell;fill(r);
+  msg(cellText(res.cell)+' 입력');cur={r:Math.min(r+1,rows()-1),c:0};
+ }else{
+  if(cur.c===OUTC){msg('맨 오른쪽 열은 출력(코일·명령) 전용입니다',1);return false;}
+  if(res.orB&&r===0){msg('첫 행에는 병렬(OR) 접점을 둘 수 없습니다',1);return false;}
+  snap();P.cells[r][cur.c]=res.cell;if(res.orB)P.v[r][cur.c]=true;
+  msg(cellText(res.cell)+(res.orB?' (병렬)':'')+' 입력');cur.c=Math.min(cur.c+1,OUTC-1);
+ }
+ changed();scrollToCur();return true;
+}
+function placeH(){
+ if(!guard())return;
+ if(cur.c===OUTC){msg('출력 열에는 가로선을 넣지 않습니다 — 코일을 넣으면 자동으로 연결됩니다',1);return;}
+ snap();P.cells[cur.r][cur.c]=mk('H');cur.c=Math.min(cur.c+1,OUTC-1);changed();scrollToCur();
+}
+function toggleV(){
+ if(!guard())return;
+ if(cur.r===0){msg('첫 행 위로는 세로선을 그을 수 없습니다',1);return;}
+ const c=Math.min(cur.c,OUTC-1);snap();P.v[cur.r][c]=!P.v[cur.r][c];
+ msg(P.v[cur.r][c]?`세로선 연결 (행 ${cur.r-1}↔${cur.r}, ${c}열 오른쪽)`:'세로선 삭제');changed();
+}
+function delAt(){
+ if(!guard())return;
+ const {r,c}=cur;
+ if(P.cells[r][c]){snap();P.cells[r][c]=null;changed();msg('삭제');}
+ else if(c<OUTC&&P.v[r][c]){snap();P.v[r][c]=false;changed();msg('세로선 삭제');}
+}
+function insRow(){
+ if(!guard())return;
+ if(rows()>=300){msg('행은 300개까지입니다',1);return;}
+ snap();const r=cur.r+1;
+ P.cells.splice(r,0,new Array(NCOL).fill(null));
+ P.v.splice(r,0,r<P.v.length?P.v[r].slice():new Array(NCOL).fill(false));
+ cur={r,c:0};changed();msg(`행 ${r} 삽입`);
+}
+function delRow(){
+ if(!guard())return;
+ snap();P.cells.splice(cur.r,1);P.v.splice(cur.r,1);
+ P.cells.push(new Array(NCOL).fill(null));P.v.push(new Array(NCOL).fill(false));
+ P.v[0].fill(false);changed();msg(`행 ${cur.r} 삭제`);
+}
+function undo(){
+ if(!guard())return;
+ const t=undoSt.pop();if(!t){msg('되돌릴 내용이 없습니다');return;}
+ P=deser(t);cur.r=Math.min(cur.r,rows()-1);changed();msg('되돌렸습니다');
+}
+let clearArm=0;
+function clearAll(){
+ if(!guard())return;
+ const b=$('#clearBtn');
+ if(Date.now()>clearArm){clearArm=Date.now()+3000;b.textContent='한 번 더 누르면 삭제';setTimeout(()=>{b.textContent='전체 지우기';},3000);return;}
+ clearArm=0;b.textContent='전체 지우기';snap();P=blank(30);cur={r:0,c:0};changed();msg('전체 삭제 — 되돌리기로 복구할 수 있습니다');
+}
+
+/* ---------- 예제 ---------- */
+const EX={
+ 1:[{c:['X0','LDI X1'],o:'OUT Y25'},{c:['Y25'],v:[0]},{c:['LDI Y25'],o:'OUT Y26'}],
+ 2:[{c:['X0','LDI X6'],o:'OUT Y20'},{c:['Y20'],v:[0]}],
+ 3:[
+  {c:['X0','LDI X1','X3','LDI C0'],o:'OUT M0'},{c:['M0'],v:[0]},
+  {c:['M0'],o:'OUT Y25'},{c:['LDI M0'],o:'OUT Y26'},
+  {c:['M0','X4','X5','X7','X11','LDI X14','LDI M10','LDI M14'],o:'SET M10'},
+  {c:['M10','X6'],o:'SET M11'},{c:[],o:'RST M10',v:[8]},
+  {c:['M11','X10'],o:'OUT T0 K10'},
+  {c:['M11','T0'],o:'SET M12'},{c:[],o:'RST M11',v:[8]},
+  {c:['M12','X7'],o:'SET M13'},{c:[],o:'RST M12',v:[8]},
+  {c:['M13','X12'],o:'SET M14'},{c:[],o:'RST M13',v:[8]},
+  {c:['M14','LDF X15'],o:'RST M14'},
+  {c:['LDI X3'],o:'ZRST M10 M14'},
+  {c:['M10'],o:'OUT Y20'},{c:['M11'],o:'OUT Y21'},
+  {c:['M12'],o:'OUT Y22'},{c:['LDI M11','LDI X7'],v:[1]},
+  {c:['M13'],o:'OUT Y23'},{c:['M14'],o:'OUT Y24'},
+  {c:['X15'],o:'OUT C0 K5'},{c:['C0'],o:'OUT Y27'},{c:['X0'],o:'RST C0'}
+ ]
+};
+const EXNAME={1:'① 자기유지',2:'② 실린더 A 왕복',3:'③ 1사이클 자동운전'};
+function loadExample(id){
+ const spec=EX[id];if(!spec||!guard())return;
+ snap();
+ const np=blank(Math.max(30,spec.length+6));
+ spec.forEach((s,r)=>{
+  (s.c||[]).forEach((txt,c)=>{np.cells[r][c]=parseEntry('NO',txt,c).cell;});
+  (s.v||[]).forEach(c=>{np.v[r][c]=true;});
+  if(s.o)np.cells[r][OUTC]=parseEntry('COIL',s.o,OUTC).cell;
+ });
+ P=np;spec.forEach((s,r)=>{if(s.o)fill(r);});
+ cur={r:0,c:0};lwrap.scrollTop=0;changed();msg(EXNAME[id]+' 불러옴 — RUN을 눌러 실행');
+}
+
+/* ---------- PLC 스캔 ---------- */
+function buildRungs(){
+ rungs=[];const n=rows();let r=0;
+ while(r<n){
+  let e=r;while(e+1<n&&P.v[e+1].some(Boolean))e++;
+  let any=false;for(let i=r;i<=e;i++)if(P.cells[i].some(Boolean))any=true;
+  if(any)rungs.push([r,e]);
+  r=e+1;
+ }
+}
+function check(){
+ const w=[],coils={};
+ P.cells.forEach((row,r)=>{const o=row[OUTC];if(o&&o.t==='OUT')(coils[o.d]=coils[o.d]||[]).push(r);});
+ for(const k in coils)if(coils[k].length>1)w.push(`이중 코일 ${k} (행 ${coils[k].join(', ')})`);
+ for(const [a,b] of rungs){
+  let hasOut=false;for(let i=a;i<=b;i++)if(P.cells[i][OUTC])hasOut=true;
+  if(!hasOut)w.push(`행 ${a}: 출력이 없는 회로`);
+  if(a===b&&P.cells[a][OUTC]){for(let c=0;c<OUTC;c++)if(!P.cells[a][c]){w.push(`행 ${a}: ${c}열이 비어 회로가 끊김`);break;}}
+ }
+ return w;
+}
+function pass(c){
+ if(c.t==='H')return true;
+ const v=getBit(c.dev);let p=false;
+ if(c.t==='NO')p=v;else if(c.t==='NC')p=!v;else if(c.t==='P')p=v&&!c.prev;else if(c.t==='F')p=!v&&c.prev;
+ c.prev=v;c.mon=p;return p;
+}
+function execOut(c,on,dt){
+ const d=c.dev;
+ switch(c.t){
+  case'OUT':
+   if(d.t==='T'){const T=D.T[d.n];if(on){T.acc=Math.min(T.acc+dt,c.k*100);if(T.acc>=c.k*100)T.on=true;}else{T.acc=0;T.on=false;}}
+   else if(d.t==='C'){const C=D.C[d.n];if(on&&!c.prevIn&&C.cnt<c.k)C.cnt++;if(C.cnt>=c.k)C.on=true;}
+   else setBit(d,on);
+   break;
+  case'SET':if(on)setBit(d,true);break;
+  case'RST':if(on)rstDev(d);break;
+  case'PLS':setBit(d,on&&!c.prevIn);break;
+  case'PLF':setBit(d,!on&&c.prevIn);break;
+  case'ZRST':if(on)for(let n=d.n;n<=c.dev2.n;n++)rstDev({t:d.t,n});break;
+ }
+ c.prevIn=on;c.mon=on;
+}
+function evalRung(r0,r1,dt){
+ const n=r1-r0+1;let pw=new Array(n).fill(true);
+ for(let c=0;c<OUTC;c++){
+  const out=new Array(n);
+  for(let i=0;i<n;i++){
+   const cell=P.cells[r0+i][c];
+   const p=cell?pass(cell):false;
+   out[i]=pw[i]&&p;
+   if(cell&&cell.t==='H')cell.mon=out[i];
+  }
+  let i=0;
+  while(i<n){
+   let j=i,any=out[i];
+   while(j+1<n&&P.v[r0+j+1][c]){j++;any=any||out[j];}
+   for(let k=i;k<=j;k++)out[k]=any;
+   i=j+1;
+  }
+  pw=out;
+ }
+ for(let i=0;i<n;i++){const cell=P.cells[r0+i][OUTC];if(cell)execOut(cell,pw[i],dt);}
+}
+function scan(dt){for(const [a,b] of rungs)evalRung(a,b,dt);scanN++;}
+function eachCell(f){for(const row of P.cells)for(const c of row)if(c)f(c);}
+function setRun(on){
+ if(on===running)return;
+ if(on){
+  buildRungs();resetDev();readInputs();
+  eachCell(c=>{c.prevIn=false;c.mon=false;c.prev=(c.dev&&CONTACTS.includes(c.t))?getBit(c.dev):false;});
+  const w=check();running=true;scanN=0;
+  if(w.length)msg('RUN — 확인 필요: '+w.slice(0,3).join(' · ')+(w.length>3?` 외 ${w.length-3}건`:''),1);
+  else msg('RUN — 프로그램 실행 중 (파란색 = 통전)');
+ }else{
+  running=false;D.Y.fill(false);eachCell(c=>{c.mon=false;});
+  msg('STOP — 출력 모두 OFF, 편집 가능');
+ }
+ const b=$('#runBtn');b.textContent=running?'■ STOP':'▶ RUN';b.classList.toggle('on',running);
+ dirty=true;
+}
+
+/* ---------- 가상 설비 ---------- */
+const S={A:0,B:0,C:0,mag:[],wps:[],bin:{m:0,n:0,p:0},pb1:false,pb2:false,h1:0,h2:0,ss:false,ems:false,dropT:0,belt:0,nid:1};
+const SPD=1.7;
+const alarmEl=$('#alarm');let alarmMsg='',alarmT=0;
+function alarm(m){const now=performance.now();if(m!==alarmMsg||now-alarmT>2500){alarmMsg=m;alarmT=now;alarmEl.textContent='⚠ '+m;}}
+function simReset(){
+ S.A=S.B=S.C=0;S.wps=[];S.mag=[];for(let i=0;i<6;i++)S.mag.push(Math.random()<0.5);
+ S.bin={m:0,n:0,p:0};S.dropT=0;alarmMsg='';alarmEl.textContent='';
+}
+function addWp(metal){
+ const inFeed=S.wps.some(w=>w.s==='feed')?1:0;
+ if(S.mag.length+inFeed>=8){alarm('매거진이 가득 찼습니다 (최대 8개)');return;}
+ S.mag.push(metal);
+}
+function readInputs(){
+ const X=D.X,now=performance.now();
+ const feed=S.wps.find(w=>w.s==='feed'),st=S.wps.find(w=>w.s==='st');
+ X[0]=S.pb1||now<S.h1;X[1]=S.pb2||now<S.h2;X[2]=S.ss;X[3]=!S.ems;
+ X[4]=!!(feed&&feed.x<0.15);
+ X[5]=S.A<0.02;X[6]=S.A>0.98;X[7]=S.B<0.02;X[oct('10')]=S.B>0.98;X[oct('11')]=S.C<0.02;X[oct('12')]=S.C>0.98;
+ const here=!!(st&&st.y<0.3);
+ X[oct('13')]=here&&st.m;X[oct('14')]=here;
+ X[oct('15')]=S.wps.some(w=>w.s==='cv'&&w.x>=0.85&&w.x<=1.05);
+}
+function physics(dt){
+ const Y=D.Y,yA=Y[oct('20')],yBd=Y[oct('21')],yBu=Y[oct('22')],yC=Y[oct('23')],yM=Y[oct('24')];
+ let feed=S.wps.find(w=>w.s==='feed'),st=S.wps.find(w=>w.s==='st');
+ if(yA){
+  let np=Math.min(1,S.A+SPD*dt);
+  if(feed&&np>=feed.x){
+   let lim=1;
+   if(st){lim=0.62;if(np>=lim)alarm('공급 실린더 충돌 — 가공부에 공작물이 남아 있음');}
+   else if(S.B>0.15){lim=0.62;if(np>=lim)alarm('공급 실린더 충돌 — 가공 실린더가 내려와 있음');}
+   if(np>lim)np=Math.max(S.A,lim);
+   feed.x=Math.max(feed.x,np);
+  }
+  S.A=np;
+ }else S.A=Math.max(0,S.A-SPD*dt);
+ if(feed&&feed.x>=0.95){feed.s='st';feed.x=1;feed.y=0;st=feed;feed=null;}
+ if(!feed&&S.mag.length&&S.A<0.05){S.dropT+=dt;if(S.dropT>0.25){S.wps.push({id:S.nid++,m:S.mag.shift(),s:'feed',x:0,y:0,p:false});S.dropT=0;}}
+ else S.dropT=0;
+ const bd=(yBd&&!yBu)?1:(yBu&&!yBd)?-1:0;
+ S.B=Math.min(1,Math.max(0,S.B+bd*SPD*0.8*dt));
+ if(st&&S.B>0.97&&st.y<0.05)st.p=true;
+ if(yC){
+  let np=Math.min(1,S.C+SPD*dt);
+  if(st&&np>=st.y){
+   let lim=1;
+   if(S.B>0.1){lim=st.y;alarm('배출 실린더 충돌 — 가공 실린더가 내려와 있음');}
+   else if(S.wps.some(w=>w.s==='cv'&&w.x<0.15)){lim=0.55;if(np>=lim)alarm('배출 실린더 충돌 — 컨베이어 입구에 공작물이 있음');}
+   if(np>lim)np=Math.max(S.C,lim);
+   st.y=Math.max(st.y,np);
+  }
+  S.C=np;
+ }else S.C=Math.max(0,S.C-SPD*dt);
+ if(st&&st.y>=0.95){st.s='cv';st.x=0;}
+ if(yM){
+  S.belt=(S.belt+128*dt)%24;
+  const cv=S.wps.filter(w=>w.s==='cv').sort((a,b)=>b.x-a.x);let front=Infinity;
+  for(const w of cv){w.x=Math.max(w.x,Math.min(w.x+0.4*dt,front-0.14));front=w.x;}
+ }
+ for(const w of S.wps)if(w.s==='cv'&&w.x>=1.1){w.s='done';if(w.m)S.bin.m++;else S.bin.n++;if(w.p)S.bin.p++;}
+ S.wps=S.wps.filter(w=>w.s!=='done');
+}
+
+/* ---------- 색상 ---------- */
+const probe=document.createElement('span');probe.style.display='none';document.body.appendChild(probe);
+let COL={};
+function readCols(){
+ const names=['bg','panel','paper','ink','muted','line','grid','outbg','accent','mon','monfill','plate','cyl','steel','metal','plastic','on','off'];
+ const o={};for(const n of names){probe.style.color=`var(--${n})`;o[n]=getComputedStyle(probe).color;}
+ COL=o;dirty=true;
+}
+readCols();
+new MutationObserver(readCols).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class','style']});
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',readCols);}catch(e){}
+
+/* ---------- 래더 그리기 ---------- */
+const lwrap=$('#lwrap'),lc=$('#lc'),lg=lc.getContext('2d');
+let cellW=70;
+function sizeLadder(){
+ const ww=lwrap.clientWidth;if(!ww)return;
+ cellW=Math.max(56,Math.floor((ww-LM-10)/NCOL));
+ const W=LM+NCOL*cellW+8,H=rows()*CH+6,dpr=window.devicePixelRatio||1;
+ lc.width=Math.round(W*dpr);lc.height=Math.round(H*dpr);lc.style.width=W+'px';lc.style.height=H+'px';
+ lg.setTransform(dpr,0,0,dpr,0,0);dirty=true;
+}
+new ResizeObserver(sizeLadder).observe(lwrap);
+function ln(g,x1,y1,x2,y2){g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();}
+function fit(g,s,w){if(g.measureText(s).width<=w)return s;while(s.length>1&&g.measureText(s+'…').width>w)s=s.slice(0,-1);return s+'…';}
+function label(g,s,x,y,bold,col){g.font=(bold?'700 11px ':'10px ')+FONT;g.fillStyle=col;g.textAlign='center';g.textBaseline='middle';g.fillText(fit(g,s,cellW-4),x,y);}
+function drawCell(g,cell,x,y){
+ const wy=y+WY,cx=x+cellW/2,on=running&&cell.mon,lc2=on?COL.mon:COL.ink;
+ g.lineWidth=1.6;g.strokeStyle=lc2;
+ if(cell.t==='H'){ln(g,x,wy,x+cellW,wy);return;}
+ if(CONTACTS.includes(cell.t)){
+  ln(g,x,wy,cx-7,wy);ln(g,cx+7,wy,x+cellW,wy);
+  if(on){g.fillStyle=COL.monfill;g.fillRect(cx-7,wy-10,14,20);}
+  ln(g,cx-7,wy-10,cx-7,wy+10);ln(g,cx+7,wy-10,cx+7,wy+10);
+  if(cell.t==='NC')ln(g,cx-11,wy+10,cx+11,wy-10);
+  if(cell.t==='P'){ln(g,cx,wy+7,cx,wy-7);ln(g,cx-3,wy-4,cx,wy-7);ln(g,cx+3,wy-4,cx,wy-7);}
+  if(cell.t==='F'){ln(g,cx,wy-7,cx,wy+7);ln(g,cx-3,wy+4,cx,wy+7);ln(g,cx+3,wy+4,cx,wy+7);}
+  label(g,cell.d,cx,y+11,true,COL.ink);
+  if(IOMAP[cell.d])label(g,IOMAP[cell.d],cx,y+CH-7,false,COL.muted);
+  return;
+ }
+ if(cell.t==='OUT'){
+  ln(g,x,wy,cx-7,wy);ln(g,cx+7,wy,x+cellW,wy);
+  if(on){g.fillStyle=COL.monfill;g.beginPath();g.arc(cx,wy,8,0,Math.PI*2);g.fill();}
+  g.beginPath();g.arc(cx+6,wy,13,Math.PI*0.72,Math.PI*1.28);g.stroke();
+  g.beginPath();g.arc(cx-6,wy,13,-Math.PI*0.28,Math.PI*0.28);g.stroke();
+  label(g,cell.d+(cell.k!=null?' K'+cell.k:''),cx,y+11,true,COL.ink);
+  let sub=IOMAP[cell.d]||'';
+  if(running&&cell.dev.t==='T')sub=(D.T[cell.dev.n].acc/1000).toFixed(1)+' / '+(cell.k/10).toFixed(1)+'s';
+  if(running&&cell.dev.t==='C')sub=D.C[cell.dev.n].cnt+' / '+cell.k;
+  if(sub)label(g,sub,cx,y+CH-7,false,running&&(cell.dev.t==='T'||cell.dev.t==='C')?COL.mon:COL.muted);
+  return;
+ }
+ const txt=cell.t+' '+cell.d+(cell.d2?' '+cell.d2:'');
+ g.font='700 11px '+FONT;
+ const tw=Math.min(g.measureText(txt).width+12,cellW-6),bx=cx-tw/2;
+ ln(g,x,wy,bx,wy);ln(g,bx+tw,wy,x+cellW,wy);
+ if(on){g.fillStyle=COL.monfill;g.fillRect(bx,wy-10,tw,20);}
+ g.strokeStyle=lc2;g.strokeRect(bx,wy-10,tw,20);
+ g.fillStyle=COL.ink;g.textAlign='center';g.textBaseline='middle';g.fillText(fit(g,txt,tw-6),cx,wy+0.5);
+ if(IOMAP[cell.d])label(g,IOMAP[cell.d],cx,y+CH-7,false,COL.muted);
+}
+function drawLadder(){
+ const g=lg,n=rows(),R=LM+NCOL*cellW,W=R+8,H=n*CH+6;
+ g.fillStyle=COL.paper;g.fillRect(0,0,W,H);
+ g.fillStyle=COL.outbg;g.fillRect(LM+OUTC*cellW,0,cellW,H);
+ g.strokeStyle=COL.grid;g.lineWidth=1;g.setLineDash([2,4]);
+ for(let r=1;r<=n;r++)ln(g,LM,r*CH+0.5,R,r*CH+0.5);
+ g.setLineDash([]);
+ g.font='11px '+FONT;g.textAlign='right';g.textBaseline='middle';g.fillStyle=COL.muted;
+ for(let r=0;r<n;r++)g.fillText(String(r),LM-8,r*CH+WY);
+ g.strokeStyle=COL.ink;g.lineWidth=2;ln(g,LM,0,LM,H);ln(g,R,0,R,H);
+ for(let r=0;r<n;r++){
+  for(let c=0;c<NCOL;c++){const cell=P.cells[r][c];if(cell)drawCell(g,cell,LM+c*cellW,r*CH);}
+  if(r>0)for(let c=0;c<OUTC;c++)if(P.v[r][c]){const x=LM+(c+1)*cellW;g.strokeStyle=COL.ink;g.lineWidth=1.6;ln(g,x,(r-1)*CH+WY,x,r*CH+WY);}
+ }
+ g.strokeStyle=COL.accent;g.lineWidth=2;g.strokeRect(LM+cur.c*cellW+1.5,cur.r*CH+1.5,cellW-3,CH-3);
+}
+function showInfo(){
+ const c=P.cells[cur.r][cur.c];
+ const where=cur.c===OUTC?'출력열':cur.c+'열';
+ const t=c?cellText(c):'(빈 칸)';
+ const cm=c&&c.d&&IOMAP[c.d]?' — '+IOMAP[c.d]:'';
+ infoEl.textContent=`행 ${cur.r} · ${where} : ${t}${cm}`;
+}
+function scrollToCur(){
+ const y=cur.r*CH,x=LM+cur.c*cellW;
+ if(y<lwrap.scrollTop)lwrap.scrollTop=y;else if(y+CH>lwrap.scrollTop+lwrap.clientHeight)lwrap.scrollTop=y+CH-lwrap.clientHeight;
+ if(x<lwrap.scrollLeft)lwrap.scrollLeft=x-LM;else if(x+cellW>lwrap.scrollLeft+lwrap.clientWidth)lwrap.scrollLeft=x+cellW-lwrap.clientWidth;
+}
+
+/* ---------- 설비 그리기 ---------- */
+const sc=$('#sc'),sg=sc.getContext('2d'),SW=700,SH=330;
+function rr(g,x,y,w,h,r){g.beginPath();g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h);}
+function dot(g,x,y,on,txt,below){
+ g.beginPath();g.arc(x,y,5,0,Math.PI*2);g.fillStyle=on?COL.on:COL.off;g.fill();g.strokeStyle=COL.cyl;g.lineWidth=1;g.stroke();
+ g.font='10px '+FONT;g.fillStyle=COL.muted;g.textAlign='center';g.textBaseline='middle';g.fillText(txt,x,below?y+13:y-12);
+}
+function sensor(g,x,y,on,txt){
+ g.beginPath();g.arc(x,y,7,0,Math.PI*2);g.fillStyle=on?COL.accent:COL.off;g.fill();g.strokeStyle=COL.cyl;g.lineWidth=1.5;g.stroke();
+ g.font='10px '+FONT;g.fillStyle=COL.ink;g.textAlign='left';g.textBaseline='middle';g.fillText(txt,x+11,y);
+}
+function sol(g,x,y,on,txt){
+ rr(g,x,y,38,14,3);g.fillStyle=on?COL.accent:COL.off;g.fill();
+ g.font='700 10px '+FONT;g.fillStyle=on?'#fff':COL.muted;g.textAlign='center';g.textBaseline='middle';g.fillText(txt,x+19,y+7.5);
+}
+function wp(g,cx,cy,w){
+ rr(g,cx-17,cy-17,34,34,5);
+ if(w.m){const gr=g.createLinearGradient(cx-17,cy-17,cx+17,cy+17);gr.addColorStop(0,'#e4e8ec');gr.addColorStop(1,COL.metal);g.fillStyle=gr;}else g.fillStyle=COL.plastic;
+ g.fill();g.strokeStyle=COL.cyl;g.lineWidth=1.2;g.stroke();
+ if(w.p){g.beginPath();g.arc(cx,cy,6,0,Math.PI*2);g.fillStyle='#24272c';g.fill();}
+}
+function txt(g,s,x,y,al,col,f){g.font=(f||'11px ')+FONT;g.fillStyle=col||COL.muted;g.textAlign=al||'left';g.textBaseline='middle';g.fillText(s,x,y);}
+function drawSim(){
+ const cw=sc.clientWidth,ch=sc.clientHeight;if(!cw)return;
+ const dpr=window.devicePixelRatio||1;
+ if(sc.width!==Math.round(cw*dpr)||sc.height!==Math.round(ch*dpr)){sc.width=Math.round(cw*dpr);sc.height=Math.round(ch*dpr);}
+ const k=Math.min(cw/SW,ch/SH),g=sg;
+ g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle=COL.paper;g.fillRect(0,0,cw,ch);
+ g.setTransform(dpr*k,0,0,dpr*k,dpr*(cw-SW*k)/2,dpr*(ch-SH*k)/2);
+ const X=D.X,Y=D.Y;
+ rr(g,4,4,SW-8,SH-8,10);g.fillStyle=COL.plate;g.fill();
+ // 트랙
+ g.fillStyle=COL.paper;g.fillRect(72,102,246,36);g.fillRect(282,120,36,100);
+ // 가공부
+ g.setLineDash([4,3]);g.strokeStyle=COL.muted;g.lineWidth=1;g.strokeRect(278,98,44,44);g.setLineDash([]);
+ txt(g,'가공부',300,152,'center');
+ // 매거진
+ g.strokeStyle=COL.cyl;g.lineWidth=2;ln(g,70,14,70,102);ln(g,110,14,110,102);
+ const nm=Math.min(S.mag.length,5);
+ for(let i=0;i<nm;i++){rr(g,73,84-i*17,34,15,3);g.fillStyle=S.mag[i]?COL.metal:COL.plastic;g.fill();g.strokeStyle=COL.cyl;g.lineWidth=1;g.stroke();}
+ txt(g,'매거진 '+S.mag.length+'개',118,22,'left',COL.ink,'500 11px ');
+ // 실린더 A
+ const ax=72+S.A*210;
+ rr(g,10,108,48,24,4);g.fillStyle=COL.cyl;g.fill();
+ g.fillStyle=COL.steel;g.fillRect(58,116,ax-58,8);g.fillRect(ax-6,104,6,32);
+ dot(g,16,96,X[5],'X5');dot(g,52,96,X[6],'X6');sol(g,15,140,Y[oct('20')],'Y20');
+ txt(g,'공급 A',34,170,'center',COL.ink,'500 11px ');
+ sensor(g,84,160,X[4],'X4');
+ // 실린더 C
+ const cy=102+S.C*100;
+ rr(g,288,8,24,36,4);g.fillStyle=COL.cyl;g.fill();
+ g.fillStyle=COL.steel;g.fillRect(296,44,8,cy-44);g.fillRect(282,cy-6,36,6);
+ dot(g,325,14,X[oct('11')],'X11',true);dot(g,325,40,X[oct('12')],'X12',true);sol(g,244,10,Y[oct('23')],'Y23');
+ txt(g,'배출 C',244,36,'left',COL.ink,'500 11px ');
+ sensor(g,336,104,X[oct('13')],'X13 금속');sensor(g,336,128,X[oct('14')],'X14 유무');
+ // 가공 B 측면
+ rr(g,400,8,110,104,8);g.fillStyle=COL.paper;g.fill();
+ txt(g,'가공 B (측면)',455,18,'center',COL.ink,'500 11px ');
+ const by=46+S.B*36;
+ rr(g,443,26,24,22,3);g.fillStyle=COL.cyl;g.fill();
+ g.fillStyle=COL.steel;g.fillRect(451,46,8,by-46);g.fillRect(441,by,28,5);
+ g.strokeStyle=COL.muted;g.lineWidth=1;ln(g,415,100,495,100);
+ const st=S.wps.find(w=>w.s==='st');
+ if(st&&st.y<0.3){rr(g,433,88,44,12,2);g.fillStyle=st.m?COL.metal:COL.plastic;g.fill();}
+ dot(g,482,32,X[7],'X7',true);dot(g,482,64,X[oct('10')],'X10',true);
+ sol(g,404,52,Y[oct('21')],'Y21▼');sol(g,404,70,Y[oct('22')],'Y22▲');
+ // 컨베이어
+ rr(g,270,200,380,40,20);g.fillStyle=COL.cyl;g.fill();
+ g.save();rr(g,272,202,376,36,18);g.clip();g.strokeStyle='rgba(255,255,255,.16)';g.lineWidth=2;
+ for(let x=270-24+S.belt;x<660;x+=24)ln(g,x,202,x+10,238);g.restore();
+ txt(g,'컨베이어',290,260,'left',COL.ink,'500 11px ');
+ rr(g,500,252,52,28,4);g.fillStyle=Y[oct('24')]?COL.accent:COL.off;g.fill();
+ txt(g,'M  Y24',526,266,'center',Y[oct('24')]?'#fff':COL.muted,'700 11px ');
+ sensor(g,594,256,X[oct('15')],'X15');
+ if(X[oct('15')]){g.strokeStyle=COL.accent;g.setLineDash([3,3]);g.lineWidth=1;ln(g,594,248,594,196);g.setLineDash([]);}
+ // 배출함
+ g.strokeStyle=COL.cyl;g.lineWidth=2;g.beginPath();g.moveTo(656,232);g.lineTo(656,312);g.lineTo(694,312);g.lineTo(694,232);g.stroke();
+ txt(g,'배출함',675,224,'center',COL.ink,'500 11px ');
+ txt(g,'금 '+S.bin.m,675,276,'center');txt(g,'비 '+S.bin.n,675,292,'center');
+ // 공작물
+ for(const w of S.wps){
+  if(w.s==='feed')wp(g,90+w.x*210,120,w);
+  else if(w.s==='st')wp(g,300,120+w.y*100,w);
+  else if(w.s==='cv')wp(g,300+w.x*320,220,w);
+ }
+ // 범례
+ rr(g,18,292,12,12,2);g.fillStyle=COL.metal;g.fill();txt(g,'금속',36,298);
+ rr(g,76,292,12,12,2);g.fillStyle=COL.plastic;g.fill();txt(g,'비금속',94,298);
+ g.beginPath();g.arc(154,298,5,0,Math.PI*2);g.fillStyle='#24272c';g.fill();txt(g,'가공 완료',164,298);
+}
+
+/* ---------- 패널·IO ---------- */
+const ioX=$('#ioX'),ioY=$('#ioY'),xEls=[],yEls=[];
+for(let i=0;i<16;i++){
+ const a=document.createElement('div');a.innerHTML='<b></b>X'+i.toString(8);ioX.appendChild(a);xEls.push(a);
+ const b=document.createElement('div');b.className='y';b.innerHTML='<b></b>Y'+(16+i).toString(8);ioY.appendChild(b);yEls.push(b);
+}
+const lastIO=new Array(32).fill(null);
+function updIO(){
+ for(let i=0;i<16;i++){
+  const x=!!D.X[i],y=!!D.Y[16+i];
+  if(lastIO[i]!==x){xEls[i].classList.toggle('on',x);lastIO[i]=x;}
+  if(lastIO[16+i]!==y){yEls[i].classList.toggle('on',y);lastIO[16+i]=y;}
+ }
+ $('#lG').classList.toggle('on',D.Y[oct('25')]);$('#lR').classList.toggle('on',D.Y[oct('26')]);$('#lB').classList.toggle('on',D.Y[oct('27')]);
+}
+function momentary(el,key,hold){
+ const on=e=>{e.preventDefault();S[key]=true;S[hold]=performance.now()+80;el.classList.add('pressed');try{el.setPointerCapture(e.pointerId);}catch(_){}};
+ const off=()=>{S[key]=false;el.classList.remove('pressed');};
+ el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);el.addEventListener('pointercancel',off);el.addEventListener('lostpointercapture',off);
+ el.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();S[key]=true;S[hold]=performance.now()+80;el.classList.add('pressed');}});
+ el.addEventListener('keyup',off);
+}
+momentary($('#pb1'),'pb1','h1');momentary($('#pb2'),'pb2','h2');
+$('#ss').addEventListener('click',e=>{S.ss=!S.ss;e.currentTarget.classList.toggle('pressed',S.ss);});
+$('#ems').addEventListener('click',e=>{S.ems=!S.ems;e.currentTarget.classList.toggle('pressed',S.ems);e.currentTarget.textContent=S.ems?'해제':'EMS';});
+$('#addM').addEventListener('click',()=>addWp(true));
+$('#addN').addEventListener('click',()=>addWp(false));
+$('#simRst').addEventListener('click',simReset);
+
+/* ---------- 입력창·키보드 ---------- */
+const cmd=$('#cmd'),modeLbl=$('#modeLbl');
+let mode='AUTO';
+const touch=matchMedia('(pointer:coarse)').matches;
+function setMode(m){mode=m;modeLbl.textContent=MODES[m];}
+function openInput(m,pre){if(!guard())return;setMode(m);cmd.value=pre||'';cmd.focus();try{cmd.setSelectionRange(cmd.value.length,cmd.value.length);}catch(e){}}
+function submit(){
+ if(!cmd.value.trim()){return;}
+ if(!guard())return;
+ if(place(parseEntry(mode,cmd.value,cur.c))){cmd.value='';setMode('AUTO');if(touch)cmd.blur();else lc.focus({preventScroll:true});}
+}
+cmd.addEventListener('keydown',e=>{
+ if(e.key==='Enter'){e.preventDefault();submit();}
+ else if(e.key==='Escape'){cmd.value='';setMode('AUTO');lc.focus({preventScroll:true});}
+});
+$('#okBtn').addEventListener('click',submit);
+$('#tools').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.m)openInput(b.dataset.m);
+ else act(b.dataset.a);
+});
+document.querySelectorAll('[data-a]').forEach(b=>{if(!b.closest('#tools'))b.addEventListener('click',()=>act(b.dataset.a));});
+function act(a){
+ if(a==='h')placeH();else if(a==='v')toggleV();else if(a==='del')delAt();else if(a==='undo')undo();
+ else if(a==='ins')insRow();else if(a==='rmrow')delRow();else if(a==='clear')clearAll();else if(a==='io')openModal();
+}
+$('#exSel').addEventListener('change',e=>{const v=e.target.value;e.target.value='';if(v)loadExample(v);});
+lc.addEventListener('pointerdown',e=>{
+ const rc=lc.getBoundingClientRect();
+ const c=Math.max(0,Math.min(NCOL-1,Math.floor((e.clientX-rc.left-LM)/cellW)));
+ const r=Math.max(0,Math.min(rows()-1,Math.floor((e.clientY-rc.top)/CH)));
+ if(r===cur.r&&c===cur.c&&!running){const cell=P.cells[r][c];openInput('AUTO',cell&&cell.t!=='H'?cellText(cell):'');}
+ else{cur={r,c};dirty=true;showInfo();}
+});
+lc.addEventListener('dblclick',()=>{if(running)return;const cell=P.cells[cur.r][cur.c];openInput('AUTO',cell&&cell.t!=='H'?cellText(cell):'');});
+document.addEventListener('keydown',e=>{
+ const tag=(e.target.tagName||'');
+ if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
+ if($('#modal').classList.contains('show'))return;
+ const k=e.key,s=e.shiftKey,ctrl=e.ctrlKey||e.metaKey;
+ if(ctrl&&(k==='z'||k==='Z')){e.preventDefault();undo();return;}
+ const fm={F5:s?'ORNO':'NO',F6:s?'ORNC':'NC',F7:s?'P':'COIL',F8:s?'F':'INST'};
+ if(fm[k]){e.preventDefault();openInput(fm[k]);return;}
+ if(k==='F9'){e.preventDefault();s?toggleV():placeH();return;}
+ const onLad=e.target===lc||e.target===document.body;
+ if(!onLad)return;
+ const mv={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[k];
+ if(mv){e.preventDefault();cur={r:Math.max(0,Math.min(rows()-1,cur.r+mv[0])),c:Math.max(0,Math.min(NCOL-1,cur.c+mv[1]))};dirty=true;showInfo();scrollToCur();return;}
+ if(k==='Delete'||k==='Backspace'){e.preventDefault();delAt();return;}
+ if(k==='Enter'){e.preventDefault();const cell=P.cells[cur.r][cur.c];openInput('AUTO',cell&&cell.t!=='H'?cellText(cell):'');return;}
+ if(!ctrl&&!e.altKey&&/^[a-zA-Z]$/.test(k)){e.preventDefault();openInput('AUTO',k.toUpperCase());}
+});
+
+/* ---------- 내보내기·가져오기 ---------- */
+const modal=$('#modal'),mText=$('#mText'),mMsg=$('#mMsg');
+function openModal(){mText.value=ser();mMsg.textContent='';modal.classList.add('show');mText.focus();mText.select();}
+$('#mClose').addEventListener('click',()=>modal.classList.remove('show'));
+modal.addEventListener('click',e=>{if(e.target===modal)modal.classList.remove('show');});
+$('#mCopy').addEventListener('click',async()=>{
+ try{await navigator.clipboard.writeText(mText.value);mMsg.textContent='복사했습니다';}
+ catch(e){mText.focus();mText.select();mMsg.textContent='자동 복사가 막혀 있습니다 — 선택된 내용을 Ctrl+C로 복사하세요';}
+});
+function importText(t){
+ if(!guard()){mMsg.textContent='STOP 상태에서 가져오세요';return;}
+ try{const np=deser(t);snap();P=np;cur={r:0,c:0};changed();modal.classList.remove('show');msg('프로그램을 불러왔습니다');}
+ catch(e){mMsg.textContent='불러오기 실패: '+e.message;}
+}
+$('#mLoad').addEventListener('click',()=>importText(mText.value));
+$('#mFile').addEventListener('change',e=>{
+ const f=e.target.files&&e.target.files[0];if(!f)return;
+ const rd=new FileReader();rd.onload=()=>{mText.value=String(rd.result);importText(mText.value);};rd.readAsText(f);e.target.value='';
+});
+
+/* ---------- 탭 ---------- */
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
+ document.body.dataset.tab=b.dataset.t;
+ document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b?'true':'false'));
+ requestAnimationFrame(()=>{sizeLadder();dirty=true;});
+}));
+$('#runBtn').addEventListener('click',()=>setRun(!running));
+
+/* ---------- 시작 ---------- */
+if(!loadLS()){P=blank(30);}
+simReset();sizeLadder();showInfo();
+msg('칸을 누르고 F5(a접점)·F7(코일) 또는 위 버튼으로 입력하세요. 예제부터 열어봐도 됩니다.');
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{dirty=true;});
+const stat=$('#stat');let last=performance.now(),acc=0,statT=0;
+function frame(now){
+ const dt=Math.min(0.1,(now-last)/1000);last=now;acc+=dt;
+ while(acc>=0.01){readInputs();if(running)scan(10);physics(0.01);acc-=0.01;}
+ drawSim();updIO();
+ if(running||dirty){drawLadder();dirty=false;}
+ statT+=dt;if(statT>0.25){statT=0;stat.textContent=running?`RUN · 스캔 10ms · ${scanN}회`:'STOP';
+  $('#counts').textContent=`배출 금속 ${S.bin.m} · 비금속 ${S.bin.n} · 가공 ${S.bin.p}`;}
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
